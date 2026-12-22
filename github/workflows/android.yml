@@ -1,0 +1,56 @@
+name: Compilar APK Impara Equipo
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Descomprimir proyecto (si se subió como .zip)
+        run: |
+          if ls *.zip >/dev/null 2>&1; then
+            unzip -o -q "$(ls *.zip | head -1)" -d _zip
+            SRC=$(dirname "$(find _zip -name settings.gradle.kts | head -1)")
+            cp -r "$SRC"/app "$SRC"/gradle "$SRC"/*.kts "$SRC"/gradle.properties "$SRC"/gradlew "$SRC"/debug.keystore . 2>/dev/null || true
+            rm -rf _zip
+          fi
+          ls -la
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Compilar
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon -PbuildNumber=${{ github.run_number }} assembleRelease
+
+      - name: Preparar APK
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk "dist/ImparaEquipo-1.0.${{ github.run_number }}.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ImparaEquipo-${{ github.run_number }}
+          path: dist/*
+
+      - name: Publicar en Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v1.0.${{ github.run_number }}"
+          gh release create "$TAG" dist/* \
+            --title "Impara Equipo 1.0.${{ github.run_number }}" \
+            --notes "APK para instalar en los celulares del equipo."
