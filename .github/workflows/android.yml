@@ -1,19 +1,20 @@
-name: Compilar APK Impara Equipo
 
+name: Compilar APK Impara Equipo
+ 
 on:
   push:
     branches: [main]
   workflow_dispatch:
-
+ 
 permissions:
   contents: write
-
+ 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
+ 
       - name: Descomprimir proyecto (si se subió como .zip)
         run: |
           if ls *.zip >/dev/null 2>&1; then
@@ -23,29 +24,38 @@ jobs:
             rm -rf _zip
           fi
           ls -la
-
+ 
+      - name: Usar espejo de Maven (evita error 429)
+        run: |
+          sed -i 's#mavenCentral()#maven("https://maven-central.storage-download.googleapis.com/maven2/")\n        mavenCentral()#g' settings.gradle.kts
+          cat settings.gradle.kts
+ 
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-
+ 
       - uses: gradle/actions/setup-gradle@v4
-
+ 
       - name: Compilar
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon -PbuildNumber=${{ github.run_number }} assembleRelease
-
+          for i in 1 2 3; do
+            ./gradlew --no-daemon -PbuildNumber=${{ github.run_number }} assembleRelease && exit 0
+            echo "Reintento $i en 60 s..."; sleep 60
+          done
+          exit 1
+ 
       - name: Preparar APK
         run: |
           mkdir -p dist
           cp app/build/outputs/apk/release/app-release.apk "dist/ImparaEquipo-1.0.${{ github.run_number }}.apk"
-
+ 
       - uses: actions/upload-artifact@v4
         with:
           name: ImparaEquipo-${{ github.run_number }}
           path: dist/*
-
+ 
       - name: Publicar en Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -54,3 +64,4 @@ jobs:
           gh release create "$TAG" dist/* \
             --title "Impara Equipo 1.0.${{ github.run_number }}" \
             --notes "APK para instalar en los celulares del equipo."
+ 
